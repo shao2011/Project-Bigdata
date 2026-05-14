@@ -1,0 +1,133 @@
+services:
+  spark-master:
+    image: spark:3.5.8-python3
+    container_name: haons-enrich-txn-spark-master
+    user: "0:0"
+    security_opt:
+      - seccomp=unconfined
+    environment:
+      SPARK_MASTER_OPTS: >-
+        -Dspark.deploy.recoveryMode=FILESYSTEM
+        -Dspark.deploy.recoveryDirectory=/opt/spark/recovery
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.master.Master
+      - --host
+      - spark-master
+      - --port
+      - "7077"
+      - --webui-port
+      - "8080"
+    ports:
+      - "127.0.0.1:17077:7077"
+      - "127.0.0.1:28080:8080"
+    volumes:
+      - ../../data_and_output/v1/output/enrich-txn/spark/master/logs:/opt/spark/logs
+      - ../../data_and_output/v1/output/enrich-txn/spark/master/recovery:/opt/spark/recovery
+    networks:
+      - kafka-net
+
+  spark-worker-1:
+    image: spark:3.5.8-python3
+    container_name: haons-enrich-txn-spark-worker-1
+    user: "0:0"
+    security_opt:
+      - seccomp=unconfined
+    depends_on:
+      - spark-master
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.worker.Worker
+      - spark://spark-master:7077
+      - --cores
+      - "2"
+      - --memory
+      - 2G
+      - --work-dir
+      - /opt/spark/work
+    volumes:
+      - ../../data_and_output/v1/output/enrich-txn/spark/worker-1/logs:/opt/spark/logs
+      - ../../data_and_output/v1/output/enrich-txn/spark/worker-1/work:/opt/spark/work
+      - ../../data_and_output/v1/output/enrich-txn/checkpoints-window:/opt/spark/checkpoints/enrich-txn-window
+    networks:
+      - kafka-net
+
+  spark-worker-2:
+    image: spark:3.5.8-python3
+    container_name: haons-enrich-txn-spark-worker-2
+    user: "0:0"
+    security_opt:
+      - seccomp=unconfined
+    depends_on:
+      - spark-master
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.worker.Worker
+      - spark://spark-master:7077
+      - --cores
+      - "2"
+      - --memory
+      - 2G
+      - --work-dir
+      - /opt/spark/work
+    volumes:
+      - ../../data_and_output/v1/output/enrich-txn/spark/worker-2/logs:/opt/spark/logs
+      - ../../data_and_output/v1/output/enrich-txn/spark/worker-2/work:/opt/spark/work
+      - ../../data_and_output/v1/output/enrich-txn/checkpoints-window:/opt/spark/checkpoints/enrich-txn-window
+    networks:
+      - kafka-net
+
+  enrich-txn-spark-submit:
+    build:
+      context: .
+    container_name: haons-enrich-txn-spark-submit
+    hostname: haons-enrich-txn-spark-submit
+    user: "0:0"
+    security_opt:
+      - seccomp=unconfined
+    environment:
+      JAVA_HOME: /opt/java/openjdk
+      SPARK_HOME: /opt/spark
+    depends_on:
+      - spark-master
+      - spark-worker-1
+      - spark-worker-2
+    command:
+      - /opt/spark/bin/spark-submit
+      - --master
+      - spark://spark-master:7077
+      - --deploy-mode
+      - client
+      - --packages
+      - org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.8
+      - --conf
+      - spark.driver.host=haons-enrich-txn-spark-submit
+      - --conf
+      - spark.driver.bindAddress=haons-enrich-txn-spark-submit
+      - /app/src/enrich_consumer_window.py
+      - --bootstrap_servers
+      - kafka-1:19092,kafka-2:19092,kafka-3:19092
+      - --input_topic
+      - txn-clean
+      - --row_output_topic
+      - txn-self-based-enrich
+      - --sender_features_topic
+      - window-sender-feats
+      - --receiver_features_topic
+      - window-receiver-feats
+      - --checkpoint_location
+      - /opt/spark/checkpoints/enrich-txn-window
+      - --watermark_delay
+      - 2 hours
+      - --slide_duration
+      - 1 hour
+      - --from_beginning
+    volumes:
+      - ../../data_and_output/v1/output/enrich-txn/checkpoints-window:/opt/spark/checkpoints/enrich-txn-window
+    networks:
+      - kafka-net
+
+networks:
+  kafka-net:
+    external: true
+    name: bigdata-kafka-net
