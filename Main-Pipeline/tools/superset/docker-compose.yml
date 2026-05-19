@@ -1,0 +1,37 @@
+services:
+  superset:
+    build:
+      context: .
+    container_name: haons-fraud-superset
+    security_opt:
+      - seccomp=unconfined
+    ports:
+      - "127.0.0.1:18088:8088"
+    environment:
+      SUPERSET_SECRET_KEY: "fraud-demo-secret-key-change-me"
+      OPENBLAS_NUM_THREADS: 1
+      OMP_NUM_THREADS: 1
+      MKL_NUM_THREADS: 1
+      NUMEXPR_NUM_THREADS: 1
+    volumes:
+      - ./superset_home:/app/superset_home
+    command: >
+      /bin/sh -c "
+      /app/.venv/bin/superset db upgrade;
+      /app/.venv/bin/superset fab create-admin
+      --username admin
+      --firstname Admin
+      --lastname User
+      --email admin@example.com
+      --password admin || true;
+      /app/.venv/bin/superset init;
+      /app/.venv/bin/superset run -h 0.0.0.0 -p 8088
+      "
+    restart: unless-stopped
+    networks:
+      - kafka-net
+
+networks:
+  kafka-net:
+    external: true
+    name: bigdata-kafka-net

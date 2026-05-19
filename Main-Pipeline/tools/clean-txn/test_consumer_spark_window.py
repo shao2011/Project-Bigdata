@@ -59,7 +59,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--from_beginning", action="store_true")
     parser.add_argument("--window_duration", default="10 minutes")
     parser.add_argument("--slide_duration", default="5 minutes")
-    parser.add_argument("--watermark_delay", default="30 minutes")
+    parser.add_argument("--watermark_delay", default="1 hours")
+    parser.add_argument("--shuffle_partitions", default="3")
     parser.add_argument(
         "--sink",
         choices=("console", "kafka"),
@@ -204,7 +205,7 @@ def main() -> None:
 
     spark = (
         SparkSession.builder.appName("txn-window-feature-example")
-        .config("spark.sql.shuffle.partitions", "6")
+        .config("spark.sql.shuffle.partitions", args.shuffle_partitions)
         .getOrCreate()
     )
     spark.sparkContext.setLogLevel("WARN")

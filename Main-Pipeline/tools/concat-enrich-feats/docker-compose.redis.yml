@@ -1,0 +1,130 @@
+x-concat-redis-image: &concat-redis-image
+  image: haons-concat-enrich-feats-redis:latest
+  build:
+    context: .
+    dockerfile: Dockerfile.redis
+
+x-concat-redis-env: &concat-redis-env
+  JAVA_HOME: /opt/java/openjdk
+  SPARK_HOME: /opt/spark
+  OPENBLAS_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
+  MKL_NUM_THREADS: "1"
+  NUMEXPR_NUM_THREADS: "1"
+  PYTHONUNBUFFERED: "1"
+
+services:
+  concat-redis:
+    image: redis:7.2-alpine
+    container_name: haons-concat-enrich-feats-redis
+    command:
+      - redis-server
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --protected-mode
+      - "no"
+      - --tcp-keepalive
+      - "60"
+    ports:
+      - "127.0.0.1:16379:6379"
+    healthcheck:
+      test:
+        - CMD
+        - redis-cli
+        - ping
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - kafka-net
+
+  update-window-feats:
+    <<: *concat-redis-image
+    container_name: haons-update-window-feats-redis
+    user: "0:0"
+    security_opt:
+      - seccomp=unconfined
+    environment:
+      <<: *concat-redis-env
+    depends_on:
+      concat-redis:
+        condition: service_healthy
+    command:
+      - python3
+      - /app/src/update_window_feats_redis.py
+      - --bootstrap_servers
+      - kafka-1:19092,kafka-2:19092,kafka-3:19092
+      - --sender_features_topic
+      - window-sender-feats
+      - --receiver_features_topic
+      - window-receiver-feats
+      - --group_id
+      - update-window-feats-redis
+      - --redis_host
+      - concat-redis
+      - --redis_port
+      - "6379"
+      - --redis_db
+      - "0"
+      - --redis_update_strategy
+      - blind
+      - --pipeline_size
+      - "1000"
+      - --flush_interval
+      - "0.25"
+      - --redis_socket_timeout
+      - "1.0"
+      - --from_beginning
+    networks:
+      - kafka-net
+
+  join-window-feats:
+    <<: *concat-redis-image
+    container_name: haons-join-window-feats-redis
+    user: "0:0"
+    security_opt:
+      - seccomp=unconfined
+    environment:
+      <<: *concat-redis-env
+    depends_on:
+      concat-redis:
+        condition: service_healthy
+      update-window-feats:
+        condition: service_started
+    command:
+      - python3
+      - /app/src/join_window_features_redis_consumer.py
+      - --bootstrap_servers
+      - kafka-1:19092,kafka-2:19092,kafka-3:19092
+      - --rows_topic
+      - txn-self-based-enrich
+      - --output_topic
+      - txn-enrich
+      - --group_id
+      - join-window-feats-redis
+      - --redis_host
+      - concat-redis
+      - --redis_port
+      - "6379"
+      - --redis_db
+      - "0"
+      - --batch_size
+      - "1000"
+      - --flush_interval
+      - "0.05"
+      - --poll_timeout
+      - "0.05"
+      - --redis_socket_timeout
+      - "1.0"
+      - --window_sizes
+      - 1h,6h,24h
+      - --from_beginning
+    networks:
+      - kafka-net
+
+networks:
+  kafka-net:
+    external: true
+    name: bigdata-kafka-net

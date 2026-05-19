@@ -1,1 +1,3 @@
 data_and_output/
+Main-Pipeline/tools/superset/superset_home/
+Main-Pipeline/tools/db_tele_consumers/.env

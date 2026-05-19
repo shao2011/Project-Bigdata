@@ -641,7 +641,7 @@ if __name__ == "__main__":
 '''
 cd Main-Pipeline/tools/train-model-ML/
 source .venv/bin/activate
-start_row="5000001"
+start_row="1"
 end_row="7000000"
 input_file="/home4/haons/Prj-BigDataIntegrProc/Main-Pipeline/data_and_output/v1/input/raw-data/paysim1/PS_20174392719_1491204439457_log.csv"
 output_file="/home4/haons/Prj-BigDataIntegrProc/Main-Pipeline/data_and_output/v1/output/train-model-ML/paysim1/PS_20174392719_1491204439457_log_${start_row}_${end_row}.csv"

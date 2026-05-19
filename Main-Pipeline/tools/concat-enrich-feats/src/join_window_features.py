@@ -31,7 +31,7 @@ DEFAULT_SENDER_FEATURES_TOPIC = "window-sender-feats"
 DEFAULT_RECEIVER_FEATURES_TOPIC = "window-receiver-feats"
 DEFAULT_OUTPUT_TOPIC = "txn-enrich"
 DEFAULT_CHECKPOINT_LOCATION = "/opt/spark/checkpoints/concat-enrich-feats"
-DEFAULT_WATERMARK_DELAY = "4 hours"
+DEFAULT_WATERMARK_DELAY = "1 hours"
 
 WINDOW_SUFFIXES = ("1h", "6h", "24h")
 REQUIRED_FIELDS = [
@@ -155,6 +155,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output_topic", default=DEFAULT_OUTPUT_TOPIC)
     parser.add_argument("--checkpoint_location", default=DEFAULT_CHECKPOINT_LOCATION)
     parser.add_argument("--watermark_delay", default=DEFAULT_WATERMARK_DELAY)
+    parser.add_argument("--shuffle_partitions", default="3")
     parser.add_argument("--from_beginning", action="store_true")
     return parser.parse_args()
 
@@ -292,7 +293,7 @@ def start_stream(args: argparse.Namespace) -> None:
     """Start the stream-stream joins and write joined rows to Kafka."""
     spark = (
         SparkSession.builder.appName("concat-enrich-feats-stream")
-        .config("spark.sql.shuffle.partitions", "6")
+        .config("spark.sql.shuffle.partitions", args.shuffle_partitions)
         .getOrCreate()
     )
     spark.sparkContext.setLogLevel("WARN")
@@ -306,7 +307,7 @@ def start_stream(args: argparse.Namespace) -> None:
             from_beginning=args.from_beginning,
         )
         .filter(col("event_time").isNotNull())
-        .withWatermark("event_time", args.watermark_delay)
+        # .withWatermark("event_time", args.watermark_delay)
     )
 
     sender_features = (
@@ -318,8 +319,9 @@ def start_stream(args: argparse.Namespace) -> None:
             from_beginning=args.from_beginning,
         )
         .filter(col("window_end").isNotNull())
-        .withWatermark("window_end", args.watermark_delay)
-        .dropDuplicatesWithinWatermark(["window_size", "nameOrig", "window_end"])
+        # NOTE: bỏ deduplicate này đi, vì cần lấy cái row VERSION mới nhất trong topic sender_features_topic.
+        # .withWatermark("window_end", args.watermark_delay) 
+        # .dropDuplicatesWithinWatermark(["window_size", "nameOrig", "window_end"])
     )
 
     receiver_features = (
@@ -331,8 +333,9 @@ def start_stream(args: argparse.Namespace) -> None:
             from_beginning=args.from_beginning,
         )
         .filter(col("window_end").isNotNull())
-        .withWatermark("window_end", args.watermark_delay)
-        .dropDuplicatesWithinWatermark(["window_size", "nameDest", "window_end"])
+        # NOTE: bỏ deduplicate này đi, vì cần lấy cái row VERSION mới nhất trong topic receiver_features_topic.
+        # .withWatermark("window_end", args.watermark_delay)
+        # .dropDuplicatesWithinWatermark(["window_size", "nameDest", "window_end"])
     )
 
     joined_sender = join_sender_features(rows, sender_features)

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timedelta, timezone
+import time
 
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql.column import Column
@@ -15,9 +17,10 @@ from pyspark.sql.functions import (
     struct,
     to_json,
     trim,
+    udf,
     when,
 )
-from pyspark.sql.types import StringType, StructField, StructType
+from pyspark.sql.types import LongType, StringType, StructField, StructType
 
 from validate import VALIDATION_CODE_BY_RULE
 
@@ -50,10 +53,26 @@ BALANCE_FIELDS = [
 ]
 VALID_TRANSACTION_TYPES = ["CASH_IN", "CASH_OUT", "DEBIT", "PAYMENT", "TRANSFER"]
 EPS = 0.1
+VIETNAM_TIMEZONE = timezone(timedelta(hours=7))
 
 TRANSACTION_SCHEMA = StructType(
     [StructField(field, StringType()) for field in TRANSACTION_FIELDS]
 )
+
+
+def wall_clock_epoch_us(_: str | None = None) -> int:
+    return time.time_ns() // 1_000
+
+
+def epoch_us_to_vietnam_iso(epoch_us: int | None) -> str | None:
+    if epoch_us is None:
+        return None
+    timestamp = datetime.fromtimestamp(epoch_us / 1_000_000, VIETNAM_TIMEZONE)
+    return timestamp.isoformat(timespec="microseconds")
+
+
+wall_clock_epoch_us_udf = udf(wall_clock_epoch_us, LongType()).asNondeterministic()
+epoch_us_to_vietnam_iso_udf = udf(epoch_us_to_vietnam_iso, StringType())
 
 
 def parse_args() -> argparse.Namespace:
@@ -68,6 +87,7 @@ def parse_args() -> argparse.Namespace:
         default=DEFAULT_CHECKPOINT_LOCATION,
         help="Persistent checkpoint path used by Spark Structured Streaming.",
     )
+    parser.add_argument("--shuffle_partitions", default="3")
     parser.add_argument("--from_beginning", action="store_true")
     return parser.parse_args()
 
@@ -199,6 +219,7 @@ def build_stream(
     with_decoded_values = kafka_stream.select(
         col("key").cast("string").alias("key"),
         col("value").cast("string").alias("value_raw"),
+        wall_clock_epoch_us_udf(col("value")).alias("clean_receive_time_epoch_us"),
     )
 
     parsed_values = with_decoded_values.withColumn(
@@ -207,18 +228,44 @@ def build_stream(
     ).select(
         col("key"),
         col("value_raw"),
+        col("clean_receive_time_epoch_us"),
         col("txn"),
         col("txn.*"),
     )
 
     with_invalid = add_invalid_column(parsed_values)
+    with_processing_time = (
+        with_invalid.withColumn(
+            "clean_complete_time_epoch_us",
+            wall_clock_epoch_us_udf(col("invalid")),
+        )
+        .withColumn(
+            "clean_received_at",
+            epoch_us_to_vietnam_iso_udf(col("clean_receive_time_epoch_us")),
+        )
+        .withColumn(
+            "clean_completed_at",
+            epoch_us_to_vietnam_iso_udf(col("clean_complete_time_epoch_us")),
+        )
+        .withColumn(
+            "clean_processing_time_ms",
+            (
+                col("clean_complete_time_epoch_us")
+                - col("clean_receive_time_epoch_us")
+            )
+            / lit(1_000.0),
+        )
+    )
     value_columns = [
         *[col(field) for field in TRANSACTION_FIELDS],
         when(col("txn").isNull(), col("value_raw")).alias("raw_value"),
         col("invalid"),
+        col("clean_received_at"),
+        col("clean_completed_at"),
+        col("clean_processing_time_ms"),
     ]
 
-    return with_invalid.select(
+    return with_processing_time.select(
         col("key"),
         to_json(struct(*value_columns), {"ignoreNullFields": "true"}).alias("value"),
     )
@@ -247,7 +294,7 @@ def main() -> None:
 
     spark = (
         SparkSession.builder.appName("clean-txn-stream")
-        .config("spark.sql.shuffle.partitions", "6")
+        .config("spark.sql.shuffle.partitions", args.shuffle_partitions)
         .getOrCreate()
     )
     spark.sparkContext.setLogLevel("WARN")

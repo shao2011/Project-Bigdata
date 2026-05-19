@@ -21,6 +21,14 @@ python src/send_data_to_topic.py \
 --topic "txn-raw" \
 --key "nameOrig" \
 --sleep_sec_between_rows 0.1 \
+--start_sending_timestamp "2026-05-14T00:30:00+07:00"
+
+python src/send_data_to_topic.py \
+--input_csv "/home4/haons/Prj-BigDataIntegrProc/Main-Pipeline/data_and_output/v1/input/raw-data/paysim1-split-3/PS_20174392719_1491204439457_log_3.csv" \
+--bootstrap_servers "localhost:9092,localhost:9094,localhost:9096" \
+--topic "txn-raw" \
+--key "nameOrig" \
+--sleep_sec_between_rows 0.1 \
 --start_sending_timestamp "2026-05-14T00:30:00+07:00" \
 --interval_sec_between_steps 300
 
@@ -42,11 +50,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--encoding", default="utf-8")
     args = parser.parse_args()
 
-    has_start_timestamp = args.start_sending_timestamp is not None
-    has_step_interval = args.interval_sec_between_steps is not None
-    if has_start_timestamp != has_step_interval:
+    if (
+        args.start_sending_timestamp is None
+        and args.interval_sec_between_steps is not None
+    ):
         parser.error(
-            "--start_sending_timestamp and --interval_sec_between_steps must be provided together"
+            "--interval_sec_between_steps requires --start_sending_timestamp"
         )
 
     if args.interval_sec_between_steps is not None and args.interval_sec_between_steps <= 0:
@@ -116,6 +125,14 @@ def sleep_between_rows(args: argparse.Namespace) -> None:
         time.sleep(args.sleep_sec_between_rows)
 
 
+def wait_until_start_sending_timestamp(args: argparse.Namespace) -> None:
+    now = datetime.now().astimezone()
+    wait_sec = (args.start_sending_timestamp - now).total_seconds()
+
+    if wait_sec > 0:
+        time.sleep(wait_sec)
+
+
 def load_rows_sorted_by_step(input_csv: Path, encoding: str) -> list[dict[str, str]]:
     with input_csv.open("r", encoding=encoding, newline="") as csv_file:
         reader = csv.DictReader(csv_file)
@@ -153,7 +170,8 @@ def wait_until_step_timestamp(step: int, args: argparse.Namespace) -> None:
     if wait_sec > 0:
         time.sleep(wait_sec)
     else:
-        print(f"The target timestamp for step = {step} passed, still send immediately")
+        # print(f"The target timestamp for step = {step} passed, still send immediately")
+        pass
 
 
 def send_rows_immediately(producer: Producer, args: argparse.Namespace) -> None:
@@ -190,6 +208,9 @@ def main() -> None:
 
     try:
         if args.start_sending_timestamp is None:
+            send_rows_immediately(producer, args)
+        elif args.interval_sec_between_steps is None:
+            wait_until_start_sending_timestamp(args)
             send_rows_immediately(producer, args)
         else:
             send_rows_by_step_schedule(producer, args)

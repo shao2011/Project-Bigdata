@@ -1,0 +1,166 @@
+x-concat-spark-image: &concat-spark-image
+  image: haons-concat-enrich-feats-spark:latest
+  build:
+    context: .
+
+x-concat-spark-env: &concat-spark-env
+  JAVA_HOME: /opt/java/openjdk
+  SPARK_HOME: /opt/spark
+  OPENBLAS_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
+  MKL_NUM_THREADS: "1"
+  NUMEXPR_NUM_THREADS: "1"
+
+services:
+  concat-spark-master:
+    <<: *concat-spark-image
+    container_name: haons-concat-enrich-feats-spark-master
+    user: "0:0"
+    security_opt:
+      - seccomp=unconfined
+    environment:
+      <<: *concat-spark-env
+      SPARK_MASTER_OPTS: >-
+        -Dspark.deploy.recoveryMode=FILESYSTEM
+        -Dspark.deploy.recoveryDirectory=/opt/spark/recovery
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.master.Master
+      - --host
+      - concat-spark-master
+      - --port
+      - "7077"
+      - --webui-port
+      - "8080"
+    ports:
+      - "127.0.0.1:27077:7077"
+      - "127.0.0.1:38080:8080"
+    volumes:
+      - ../../data_and_output/v1/output/concat-enrich-feats/spark/master/logs:/opt/spark/logs
+      - ../../data_and_output/v1/output/concat-enrich-feats/spark/master/recovery:/opt/spark/recovery
+    networks:
+      - kafka-net
+
+  concat-spark-worker-1:
+    <<: *concat-spark-image
+    container_name: haons-concat-enrich-feats-spark-worker-1
+    user: "0:0"
+    security_opt:
+      - seccomp=unconfined
+    environment:
+      <<: *concat-spark-env
+    depends_on:
+      - concat-spark-master
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.worker.Worker
+      - spark://concat-spark-master:7077
+      - --cores
+      - "2"
+      - --memory
+      - 2G
+      - --work-dir
+      - /opt/spark/work
+    volumes:
+      - ../../data_and_output/v1/output/concat-enrich-feats/spark/worker-1/logs:/opt/spark/logs
+      - ../../data_and_output/v1/output/concat-enrich-feats/spark/worker-1/work:/opt/spark/work
+      - ../../data_and_output/v1/output/concat-enrich-feats/checkpoints:/opt/spark/checkpoints/concat-enrich-feats
+      - ../../data_and_output/v1/output/concat-enrich-feats/state:/opt/spark/state/concat-enrich-feats
+    networks:
+      - kafka-net
+
+  concat-spark-worker-2:
+    <<: *concat-spark-image
+    container_name: haons-concat-enrich-feats-spark-worker-2
+    user: "0:0"
+    security_opt:
+      - seccomp=unconfined
+    environment:
+      <<: *concat-spark-env
+    depends_on:
+      - concat-spark-master
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.worker.Worker
+      - spark://concat-spark-master:7077
+      - --cores
+      - "2"
+      - --memory
+      - 2G
+      - --work-dir
+      - /opt/spark/work
+    volumes:
+      - ../../data_and_output/v1/output/concat-enrich-feats/spark/worker-2/logs:/opt/spark/logs
+      - ../../data_and_output/v1/output/concat-enrich-feats/spark/worker-2/work:/opt/spark/work
+      - ../../data_and_output/v1/output/concat-enrich-feats/checkpoints:/opt/spark/checkpoints/concat-enrich-feats
+      - ../../data_and_output/v1/output/concat-enrich-feats/state:/opt/spark/state/concat-enrich-feats
+    networks:
+      - kafka-net
+
+  concat-enrich-feats-spark-submit:
+    <<: *concat-spark-image
+    container_name: haons-concat-enrich-feats-spark-submit
+    hostname: haons-concat-enrich-feats-spark-submit
+    user: "0:0"
+    security_opt:
+      - seccomp=unconfined
+    environment:
+      <<: *concat-spark-env
+    depends_on:
+      - concat-spark-master
+      - concat-spark-worker-1
+      - concat-spark-worker-2
+    command:
+      - /opt/spark/bin/spark-submit
+      - --master
+      - spark://concat-spark-master:7077
+      - --deploy-mode
+      - client
+      - --packages
+      - org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.8,io.delta:delta-spark_2.12:3.2.0
+      - --conf
+      - spark.driver.host=haons-concat-enrich-feats-spark-submit
+      - --conf
+      - spark.driver.bindAddress=haons-concat-enrich-feats-spark-submit
+      - --conf
+      - spark.sql.extensions=io.delta.sql.DeltaSparkSessionExtension
+      - --conf
+      - spark.sql.catalog.spark_catalog=org.apache.spark.sql.delta.catalog.DeltaCatalog
+      - --conf
+      - spark.databricks.delta.schema.autoMerge.enabled=true
+      - /app/src/join_window_features_delta_foreachBatch.py
+      - --bootstrap_servers
+      - kafka-1:19092,kafka-2:19092,kafka-3:19092
+      - --rows_topic
+      - txn-self-based-enrich
+      - --sender_features_topic
+      - window-sender-feats
+      - --receiver_features_topic
+      - window-receiver-feats
+      - --output_topic
+      - txn-enrich
+      - --checkpoint_location
+      - /opt/spark/checkpoints/concat-enrich-feats/delta-foreachBatch
+      - --state_location
+      - /opt/spark/state/concat-enrich-feats
+      - --trigger_interval
+      - 0.25 seconds # 2 seconds
+      - --txn_max_offsets_per_trigger
+      - "2000"
+      - --window_feats_max_offsets_per_trigger
+      - "500" # 1000
+      - --pending_delay_batches #pending_delay_batches=1 means txns wait one concat micro-batch before output so nearby feature updates can land first. For lowest latency, set it to 0; for better feature completeness, keep 1 or try 2
+      - "0" # "1"
+      - --shuffle_partitions
+      - "3"
+      - --from_beginning
+    volumes:
+      - ../../data_and_output/v1/output/concat-enrich-feats/checkpoints:/opt/spark/checkpoints/concat-enrich-feats
+      - ../../data_and_output/v1/output/concat-enrich-feats/state:/opt/spark/state/concat-enrich-feats
+    networks:
+      - kafka-net
+
+networks:
+  kafka-net:
+    external: true
+    name: bigdata-kafka-net

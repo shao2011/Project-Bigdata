@@ -26,6 +26,7 @@ def parse_args() -> argparse.Namespace:
         default=DEFAULT_CHECKPOINT_LOCATION,
         help="Persistent checkpoint path used by Spark Structured Streaming.",
     )
+    parser.add_argument("--shuffle_partitions", default="3")
     parser.add_argument("--from_beginning", action="store_true")
     return parser.parse_args()
 
@@ -100,7 +101,7 @@ def main() -> None:
 
     spark = (
         SparkSession.builder.appName("clean-txn-stream")
-        .config("spark.sql.shuffle.partitions", "6")
+        .config("spark.sql.shuffle.partitions", args.shuffle_partitions)
         .getOrCreate()
     )
     spark.sparkContext.setLogLevel("WARN")

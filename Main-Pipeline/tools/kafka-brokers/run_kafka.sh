@@ -41,6 +41,7 @@ TOPIC_NAMES=(
   txn-self-based-enrich
   window-sender-feats
   window-receiver-feats
+  txn-sender-enrich
   txn-enrich
 )
 TOPIC_PARTITIONS=3

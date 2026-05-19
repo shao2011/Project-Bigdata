@@ -95,6 +95,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output_topic", default=DEFAULT_OUTPUT_TOPIC)
     parser.add_argument("--checkpoint_location", default=DEFAULT_CHECKPOINT_LOCATION)
     parser.add_argument("--history_location", default=DEFAULT_HISTORY_LOCATION)
+    parser.add_argument("--shuffle_partitions", default="3")
     parser.add_argument("--from_beginning", action="store_true")
     return parser.parse_args()
 
@@ -478,7 +479,7 @@ def start_stream(args: argparse.Namespace) -> None:
     """Create SparkSession and start the Kafka stream using foreachBatch."""
     spark = (
         SparkSession.builder.appName("enrich-txn-stream")
-        .config("spark.sql.shuffle.partitions", "6")
+        .config("spark.sql.shuffle.partitions", args.shuffle_partitions)
         .getOrCreate()
     )
     spark.sparkContext.setLogLevel("WARN")

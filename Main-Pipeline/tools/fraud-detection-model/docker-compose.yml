@@ -105,8 +105,6 @@ services:
       - spark://fraud-spark-master:7077
       - --deploy-mode
       - client
-      - --packages
-      - org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.8
       - --conf
       - spark.driver.host=haons-fraud-detection-model-spark-submit
       - --conf
@@ -122,6 +120,8 @@ services:
       - /opt/spark/checkpoints/fraud-detection-model
       - --model_path
       - /opt/models/svm-rbf/model.onnx
+      - --shuffle_partitions
+      - "3"
       - --from_beginning
     volumes:
       - ../../data_and_output/v1/output/fraud-detection-model/checkpoints:/opt/spark/checkpoints/fraud-detection-model

@@ -7,8 +7,8 @@ services:
     command:
       - "sed -i 's|path /opt/kafka/config/ writable|true|' /etc/kafka/docker/configure && exec /etc/kafka/docker/run"
     cpus: 1.0
-    mem_limit: 0.5g # 512m
-    memswap_limit: 0.5g # 512m
+    mem_limit: 1g # 512m
+    memswap_limit: 1g # 512m
     volumes:
       - /home4/haons/Prj-BigDataIntegrProc/Main-Pipeline/data_and_output/v1/output/kafka-brokers/kafka-1:/var/lib/kafka/data
     ports:
@@ -26,7 +26,7 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
-      KAFKA_HEAP_OPTS: "-Xms128m -Xmx256m" # nếu mem_limit: 1g thì để "-Xms512m -Xmx1g"
+      KAFKA_HEAP_OPTS: "-Xms512m -Xmx1g" # nếu mem_limit: 1g thì để "-Xms512m -Xmx1g"
       KAFKA_LOG_DIRS: /var/lib/kafka/data
     networks:
       - kafka-net
@@ -39,8 +39,8 @@ services:
     command:
       - "sed -i 's|path /opt/kafka/config/ writable|true|' /etc/kafka/docker/configure && exec /etc/kafka/docker/run"
     cpus: 1.0
-    mem_limit: 0.5g # 512m
-    memswap_limit: 0.5g # 512m
+    mem_limit: 1g # 512m
+    memswap_limit: 1g # 512m
     volumes:
       - /home4/haons/Prj-BigDataIntegrProc/Main-Pipeline/data_and_output/v1/output/kafka-brokers/kafka-2:/var/lib/kafka/data
     ports:
@@ -58,7 +58,7 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
-      KAFKA_HEAP_OPTS: "-Xms128m -Xmx256m" # nếu mem_limit: 1g thì để "-Xms512m -Xmx1g"
+      KAFKA_HEAP_OPTS: "-Xms512m -Xmx1g" # nếu mem_limit: 1g thì để "-Xms512m -Xmx1g" # 0.5g thì để "-Xms128m -Xmx256m"
       KAFKA_LOG_DIRS: /var/lib/kafka/data
     networks:
       - kafka-net
@@ -71,8 +71,8 @@ services:
     command:
       - "sed -i 's|path /opt/kafka/config/ writable|true|' /etc/kafka/docker/configure && exec /etc/kafka/docker/run"
     cpus: 1.0
-    mem_limit: 0.5g # 512m
-    memswap_limit: 0.5g # 512m
+    mem_limit: 1g # 512m
+    memswap_limit: 1g # 512m
     volumes:
       - /home4/haons/Prj-BigDataIntegrProc/Main-Pipeline/data_and_output/v1/output/kafka-brokers/kafka-3:/var/lib/kafka/data
     ports:
@@ -90,7 +90,7 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
-      KAFKA_HEAP_OPTS: "-Xms128m -Xmx256m" # nếu mem_limit: 1g thì để "-Xms512m -Xmx1g"
+      KAFKA_HEAP_OPTS: "-Xms512m -Xmx1g" # nếu mem_limit: 1g thì để "-Xms512m -Xmx1g"
       KAFKA_LOG_DIRS: /var/lib/kafka/data
     networks:
       - kafka-net

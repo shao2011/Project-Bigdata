@@ -1,0 +1,54 @@
+services:
+  db-consumer:
+    build:
+      context: .
+    container_name: haons-fraud-db-consumer
+    security_opt:
+      - seccomp=unconfined
+    working_dir: /app
+    command: ["python", "/app/db_consumer.py"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka-1:19092,kafka-2:19092,kafka-3:19092
+      KAFKA_TOPIC: txn-enrich-fraud
+      KAFKA_GROUP_ID: db-consumer-clickhouse
+
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: 8123
+      CLICKHOUSE_USER: fraud_user
+      CLICKHOUSE_PASSWORD: fraud_password
+      CLICKHOUSE_DATABASE: fraud_db
+      CLICKHOUSE_TABLE: fraud_transactions_enriched
+
+      BATCH_SIZE: 200
+      FLUSH_INTERVAL_SECONDS: 2
+    restart: unless-stopped
+    networks:
+      - kafka-net
+
+  telegram-alert-consumer:
+    build:
+      context: .
+    container_name: haons-fraud-telegram-alert-consumer
+    env_file:
+      - .env
+    security_opt:
+      - seccomp=unconfined
+    working_dir: /app
+    command: ["python", "/app/telegram_alert_consumer.py"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka-1:19092,kafka-2:19092,kafka-3:19092
+      KAFKA_TOPIC: txn-enrich-fraud
+      KAFKA_GROUP_ID: telegram-alert-consumer
+      KAFKA_AUTO_OFFSET_RESET: earliest
+      PYTHONUNBUFFERED: 1
+
+      ALERT_FLUSH_INTERVAL_SECONDS: 10
+      MAX_TXNS_IN_MESSAGE: 5
+    restart: unless-stopped
+    networks:
+      - kafka-net
+
+networks:
+  kafka-net:
+    external: true
+    name: bigdata-kafka-net

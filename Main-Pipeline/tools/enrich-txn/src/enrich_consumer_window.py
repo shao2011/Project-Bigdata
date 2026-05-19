@@ -30,7 +30,7 @@ DEFAULT_ROW_OUTPUT_TOPIC = "txn-self-based-enrich"
 DEFAULT_SENDER_FEATURES_TOPIC = "window-sender-feats"
 DEFAULT_RECEIVER_FEATURES_TOPIC = "window-receiver-feats"
 DEFAULT_CHECKPOINT_LOCATION = "/opt/spark/checkpoints/enrich-txn-window"
-DEFAULT_WATERMARK_DELAY = "2 hours"
+DEFAULT_WATERMARK_DELAY = "1 hours"
 DEFAULT_SLIDE_DURATION = "1 hour"
 
 HISTORY_WINDOWS = ((1, "1 hour"), (6, "6 hours"), (24, "24 hours"))
@@ -86,8 +86,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--checkpoint_location", default=DEFAULT_CHECKPOINT_LOCATION)
     parser.add_argument("--watermark_delay", default=DEFAULT_WATERMARK_DELAY)
     parser.add_argument("--slide_duration", default=DEFAULT_SLIDE_DURATION)
+    parser.add_argument("--shuffle_partitions", default="3")
     parser.add_argument("--from_beginning", action="store_true")
-    parser.add_argument("--watermark_deduplication", required=False, default="2 hours")
+    parser.add_argument("--watermark_deduplication", required=False, default="1 hours")
     return parser.parse_args()
 
 
@@ -107,7 +108,7 @@ def read_input_clean_txns_stream(
     input_topic: str,
     *,
     from_beginning: bool,
-    watermark_deduplication: str = "2 hours"
+    watermark_deduplication: str = "1 hours"
 ) -> DataFrame:
     """Read cleaned Kafka transactions and derive Spark helper columns."""
     starting_offsets = "earliest" if from_beginning else "latest"
@@ -238,9 +239,9 @@ def build_sender_history_based_feat_enrich_stream(
     watermark_delay: str,
 ) -> DataFrame:
     """Build delayed sender feature-table rows using Spark event-time windows."""
-    suffix = window_suffix(hours)
+    suffix = window_suffix(hours) # f"{hours}h"
     features = (
-        transactions.withWatermark("event_time", watermark_delay)
+        transactions
         .groupBy(
             window(col("event_time"), window_duration, slide_duration).alias(
                 "feature_window"
@@ -264,6 +265,7 @@ def build_sender_history_based_feat_enrich_stream(
             col("feature_window.start").alias("window_start"),
             col("feature_window.end").alias("window_end"),
             "nameOrig",
+
             f"orig_txn_count_{suffix}",
             f"orig_amount_sum_{suffix}",
             f"orig_unique_dests_{suffix}",
@@ -287,7 +289,7 @@ def build_receiver_history_based_feat_enrich_stream(
     """Build delayed receiver feature-table rows using Spark event-time windows."""
     suffix = window_suffix(hours)
     features = (
-        transactions.withWatermark("event_time", watermark_delay)
+        transactions
         .groupBy(
             window(col("event_time"), window_duration, slide_duration).alias(
                 "feature_window"
@@ -348,7 +350,7 @@ def start_stream(args: argparse.Namespace) -> None:
     # Tạo session
     spark = (
         SparkSession.builder.appName("enrich-txn-window-stream")
-        .config("spark.sql.shuffle.partitions", "6")
+        .config("spark.sql.shuffle.partitions", args.shuffle_partitions)
         .getOrCreate()
     )
     spark.sparkContext.setLogLevel("WARN")
@@ -395,7 +397,7 @@ def start_stream(args: argparse.Namespace) -> None:
                 checkpoint_location=checkpoint_path(
                     args.checkpoint_location, f"sender-{hours}h"
                 ),
-                output_mode="append",
+                output_mode="update", # output_mode="append",
             )
         )
 
@@ -415,7 +417,7 @@ def start_stream(args: argparse.Namespace) -> None:
                 checkpoint_location=checkpoint_path(
                     args.checkpoint_location, f"receiver-{hours}h"
                 ),
-                output_mode="append",
+                output_mode="update", # output_mode="append",
             )
         )
 
